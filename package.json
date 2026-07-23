@@ -11,6 +11,7 @@
     "build": "tsc",
     "clean": "tsc --build --clean",
     "test": "jest",
+    "example": "ts-node --transpile-only example.ts",
     "prepare": "npm run build"
   },
   "engines": {
@@ -24,6 +25,7 @@
     "@types/node": "^24.0.0",
     "jest": "^30.4.2",
     "ts-jest": "^29.4.12",
+    "ts-node": "^10.9.2",
     "typescript": "^5.9.0"
   }
 }
