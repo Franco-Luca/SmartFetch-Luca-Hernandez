@@ -1,4 +1,4 @@
-# SmartFetch
+# SmartFetch. Franco Luca - Manuel Hernandez  
 
 `SmartFetch` es una librería ligera en TypeScript que envuelve la API nativa `fetch` del navegador/Node.js, agregando:
 
