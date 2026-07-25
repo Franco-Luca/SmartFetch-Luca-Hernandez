@@ -1,11 +1,19 @@
+import { executeFetch, withRetries, withTimeout } from "./executors";
 import {
   HttpMethod,
+  SmartFetchConfig,
   SmartFetchError,
   SmartFetchHeaders,
   SmartFetchOptions,
   SmartFetchQueryParams,
   SmartFetchResponse,
 } from "./types";
+
+/**
+ * Número de reintentos que se aplican por defecto cuando ni la instancia ni
+ * la petición especifican un valor de `retries` (un (1) intento extra).
+ */
+const DEFAULT_RETRIES = 1;
 
 /**
  * `SmartFetch` es un wrapper ligero sobre la API nativa `fetch` que
@@ -33,6 +41,10 @@ export class SmartFetch {
   private readonly baseUrl: string;
   /** Cabeceras por defecto enviadas en todas las peticiones. */
   private readonly defaultHeaders: SmartFetchHeaders;
+  /** Timeout por defecto (ms) aplicado a todas las peticiones de esta instancia. */
+  private readonly defaultTimeout?: number;
+  /** Número de reintentos por defecto aplicado a todas las peticiones de esta instancia. */
+  private readonly defaultRetries: number;
 
   /**
    * Crea una nueva instancia de `SmartFetch`.
@@ -41,10 +53,19 @@ export class SmartFetch {
    * pasadas a los métodos HTTP. Por defecto es una cadena vacía.
    * @param defaultHeaders - Cabeceras por defecto que se incluirán en todas
    * las peticiones realizadas por esta instancia.
+   * @param config - Configuración por defecto de resiliencia (`timeout` y
+   * `retries`) aplicada a todas las peticiones de esta instancia, salvo que
+   * una llamada puntual la sobrescriba mediante {@link SmartFetchOptions}.
    */
-  constructor(baseUrl = "", defaultHeaders: SmartFetchHeaders = {}) {
+  constructor(
+    baseUrl = "",
+    defaultHeaders: SmartFetchHeaders = {},
+    config: SmartFetchConfig = {}
+  ) {
     this.baseUrl = baseUrl;
     this.defaultHeaders = defaultHeaders;
+    this.defaultTimeout = config.timeout;
+    this.defaultRetries = config.retries ?? DEFAULT_RETRIES;
   }
 
   /**
@@ -107,7 +128,7 @@ export class SmartFetch {
    * @param url - Ruta o URL a la que se realizará la petición.
    * @param body - Cuerpo de la petición, se serializa como JSON si no es
    * `undefined`.
-   * @param options - Opciones adicionales (headers, params, signal).
+   * @param options - Opciones adicionales (headers, params, signal, timeout, retries).
    * @returns Una promesa que resuelve con la respuesta normalizada.
    * @throws {SmartFetchError} Si la respuesta HTTP no es exitosa (status
    * fuera del rango 200-299).
@@ -136,7 +157,17 @@ export class SmartFetch {
       init.body = JSON.stringify(body);
     }
 
-    const rawResponse = await fetch(finalUrl, init);
+    const timeout = options.timeout ?? this.defaultTimeout;
+    const retries = options.retries ?? this.defaultRetries;
+
+    // Composición de decoradores (patrón Decorator / interceptores AOP):
+    // el executor base (fetch nativo) se envuelve primero con el timeout y
+    // luego con los reintentos, de forma que cada intento individual de la
+    // política de retries respete su propio límite de tiempo. Esto mantiene
+    // los métodos HTTP libres de lógica de resiliencia anidada.
+    const executor = withRetries(withTimeout(executeFetch, timeout), retries);
+
+    const rawResponse = await executor(finalUrl, init);
     const data = await this.parseBody<T>(rawResponse);
 
     const response: SmartFetchResponse<T> = {
@@ -159,7 +190,7 @@ export class SmartFetch {
    *
    * @typeParam T - Tipo esperado del cuerpo de la respuesta.
    * @param url - Ruta o URL a la que se realizará la petición.
-   * @param options - Opciones adicionales (headers, params, signal).
+   * @param options - Opciones adicionales (headers, params, signal, timeout, retries).
    * @returns Una promesa que resuelve con la respuesta normalizada.
    */
   public get<T = unknown>(
@@ -175,7 +206,7 @@ export class SmartFetch {
    * @typeParam T - Tipo esperado del cuerpo de la respuesta.
    * @param url - Ruta o URL a la que se realizará la petición.
    * @param body - Cuerpo de la petición, será serializado como JSON.
-   * @param options - Opciones adicionales (headers, params, signal).
+   * @param options - Opciones adicionales (headers, params, signal, timeout, retries).
    * @returns Una promesa que resuelve con la respuesta normalizada.
    */
   public post<T = unknown>(
@@ -192,7 +223,7 @@ export class SmartFetch {
    * @typeParam T - Tipo esperado del cuerpo de la respuesta.
    * @param url - Ruta o URL a la que se realizará la petición.
    * @param body - Cuerpo de la petición, será serializado como JSON.
-   * @param options - Opciones adicionales (headers, params, signal).
+   * @param options - Opciones adicionales (headers, params, signal, timeout, retries).
    * @returns Una promesa que resuelve con la respuesta normalizada.
    */
   public put<T = unknown>(
@@ -209,7 +240,7 @@ export class SmartFetch {
    * @typeParam T - Tipo esperado del cuerpo de la respuesta.
    * @param url - Ruta o URL a la que se realizará la petición.
    * @param body - Cuerpo de la petición, será serializado como JSON.
-   * @param options - Opciones adicionales (headers, params, signal).
+   * @param options - Opciones adicionales (headers, params, signal, timeout, retries).
    * @returns Una promesa que resuelve con la respuesta normalizada.
    */
   public patch<T = unknown>(
@@ -225,7 +256,7 @@ export class SmartFetch {
    *
    * @typeParam T - Tipo esperado del cuerpo de la respuesta.
    * @param url - Ruta o URL a la que se realizará la petición.
-   * @param options - Opciones adicionales (headers, params, signal).
+   * @param options - Opciones adicionales (headers, params, signal, timeout, retries).
    * @returns Una promesa que resuelve con la respuesta normalizada.
    */
   public delete<T = unknown>(

@@ -21,8 +21,42 @@ export interface SmartFetchOptions {
   headers?: SmartFetchHeaders;
   /** Parámetros de query string a anexar a la URL. */
   params?: SmartFetchQueryParams;
-  /** Señal para abortar la petición (uso futuro con timeouts). */
+  /** Señal externa para abortar la petición manualmente. */
   signal?: AbortSignal;
+  /**
+   * Tiempo máximo de espera (en milisegundos) para esta petición. Si el
+   * servidor no responde dentro de este lapso, la petición se cancela
+   * automáticamente y se lanza un {@link SmartFetchTimeoutError}.
+   *
+   * Sobrescribe, únicamente para esta llamada, el valor configurado en el
+   * constructor de {@link SmartFetch}.
+   */
+  timeout?: number;
+  /**
+   * Número de reintentos automáticos a realizar si la petición falla por un
+   * problema de red o por un error de servidor (status 5xx). Los errores de
+   * cliente (status 4xx) nunca disparan reintentos.
+   *
+   * Sobrescribe, únicamente para esta llamada, el valor configurado en el
+   * constructor de {@link SmartFetch}.
+   */
+  retries?: number;
+}
+
+/**
+ * Configuración por defecto que puede establecerse al crear una instancia de
+ * {@link SmartFetch}, aplicable a todas las peticiones que no especifiquen
+ * sus propios valores en {@link SmartFetchOptions}.
+ */
+export interface SmartFetchConfig {
+  /** Timeout por defecto (en milisegundos) para todas las peticiones. */
+  timeout?: number;
+  /**
+   * Número de reintentos por defecto para todas las peticiones. Si no se
+   * especifica, la librería realiza un (1) reintento extra ante fallos de
+   * red o errores 5xx.
+   */
+  retries?: number;
 }
 
 /**
@@ -61,5 +95,21 @@ export class SmartFetchError<T = unknown> extends Error {
     this.status = response.status;
     this.statusText = response.statusText;
     this.data = response.data;
+  }
+}
+
+/**
+ * Error lanzado por {@link SmartFetch} cuando una petición supera el tiempo
+ * máximo de espera (`timeout`) configurado, ya sea de forma global en el
+ * constructor o específica para esa llamada.
+ */
+export class SmartFetchTimeoutError extends Error {
+  /** Tiempo máximo de espera (en milisegundos) que fue superado. */
+  public readonly timeout: number;
+
+  constructor(timeout: number) {
+    super(`SmartFetch request timed out after ${timeout}ms`);
+    this.name = "SmartFetchTimeoutError";
+    this.timeout = timeout;
   }
 }

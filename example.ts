@@ -1,13 +1,15 @@
 /**
  * example.ts
  *
- * Ejemplo de uso de la librería SmartFetch contra la API pública de pruebas
- * JSONPlaceholder (https://jsonplaceholder.typicode.com).
+ * Ejemplo de uso de la librería SmartFetch contra APIs públicas de pruebas:
+ * - JSONPlaceholder (https://jsonplaceholder.typicode.com) para GET/POST.
+ * - httpbin.org para demostrar TIMEOUT (delay) y RETRIES (status 500).
  *
  * Cómo ejecutarlo:
  *   npx ts-node --transpile-only example.ts
  */
 import { SmartFetch } from "./src/SmartFetch";
+import { SmartFetchError, SmartFetchTimeoutError } from "./src/types";
 
 // Tipo mínimo del recurso "post" que expone JSONPlaceholder.
 interface Post {
@@ -83,12 +85,95 @@ function ejemploGetConPromesas(): void {
 }
 
 /**
- * Punto de entrada del script: ejecuta los ejemplos en orden.
+ * Ejemplo 4: Configuración de TIMEOUT.
+ *
+ * httpbin.org/delay/3 responde a propósito después de 3 segundos, por lo
+ * que configuramos un `timeout` de 1000ms (1 segundo) para forzar que
+ * SmartFetch cancele la petición antes de que el servidor responda.
+ *
+ * El parámetro `timeout` (en milisegundos) se pasa dentro del tercer
+ * argumento (options) de cualquier método HTTP. Internamente, SmartFetch
+ * usa un `AbortController` que aborta la petición nativa de `fetch` si se
+ * cumple ese plazo, lanzando un `SmartFetchTimeoutError`.
+ */
+async function ejemploTimeout(): Promise<void> {
+  // Usamos un cliente sin baseUrl porque esta petición apunta a un dominio
+  // distinto (httpbin.org) al configurado en "client" (jsonplaceholder).
+  const httpbinClient = new SmartFetch();
+
+  try {
+    // timeout: 1000 -> si el servidor no responde en 1 segundo, se cancela.
+    await httpbinClient.get("https://httpbin.org/delay/3", { timeout: 1000 });
+
+    console.log("[TIMEOUT] La petición respondió antes de lo esperado.");
+  } catch (error) {
+    if (error instanceof SmartFetchTimeoutError) {
+      // Esto es lo que esperamos que ocurra: el AbortController canceló
+      // la petición al cumplirse el tiempo límite configurado.
+      console.log(
+        `[TIMEOUT] Petición cancelada exitosamente por el AbortController tras ${error.timeout}ms.`
+      );
+    } else {
+      console.error("[TIMEOUT] Error inesperado:", error);
+    }
+  }
+}
+
+/**
+ * Ejemplo 5: Configuración de RETRIES (reintentos automáticos).
+ *
+ * httpbin.org/status/500 siempre responde con status 500 (error de
+ * servidor), lo cual es justamente la condición que dispara el motor de
+ * reintentos de SmartFetch.
+ *
+ * El parámetro `retries` indica cuántos reintentos adicionales se harán
+ * luego del primer intento fallido. Con `retries: 2`, SmartFetch realizará
+ * un total de 3 intentos (1 inicial + 2 reintentos) antes de rendirse y
+ * lanzar el error final.
+ */
+async function ejemploRetries(): Promise<void> {
+  // Usamos un cliente sin baseUrl porque esta petición apunta a un dominio
+  // distinto (httpbin.org) al configurado en "client" (jsonplaceholder).
+  const httpbinStatusClient = new SmartFetch();
+
+  try {
+    // retries: 2 -> 1 intento inicial + 2 reintentos = 3 intentos totales.
+    await httpbinStatusClient.get("https://httpbin.org/status/500", { retries: 2 });
+
+    console.log("[RETRIES] La petición tuvo éxito inesperadamente.");
+  } catch (error) {
+    if (error instanceof SmartFetchError) {
+      // Esto es lo que esperamos: la librería agotó los 3 intentos
+      // configurados y, como el servidor siguió respondiendo 500, propaga
+      // el error final al código del desarrollador.
+      console.log(
+        `[RETRIES] SmartFetch falló solo después de agotar los intentos configurados (status ${error.status}).`
+      );
+    } else {
+      console.error("[RETRIES] Error inesperado:", error);
+    }
+  }
+}
+
+/**
+ * Punto de entrada del script: ejecuta los ejemplos en orden, separando
+ * visualmente cada sección en la consola.
  */
 async function main(): Promise<void> {
+  console.log("--- Probando GET ---");
   await ejemploGet();
+
+  console.log("\n--- Probando POST ---");
   await ejemploPost();
+
+  console.log("\n--- Probando GET con promesas tradicionales ---");
   ejemploGetConPromesas();
+
+  console.log("\n--- Probando Timeout ---");
+  await ejemploTimeout();
+
+  console.log("\n--- Probando Retries ---");
+  await ejemploRetries();
 }
 
 main();
